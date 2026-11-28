@@ -14,7 +14,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 
 # ===== ЗАМЕНИТЕ ТОЛЬКО ЭТУ СТРОКУ =====
-TOKEN = "9050984823:AAEu1uK7qFICaMzIAgXIEOMC85LF1PCaQ7c"
+TOKEN = "9050984823:AAFPKhqo86-vOF4H3duGUUfHZF7gMp53jrM"
 # =====================================
 
 DB = "budget.db"
@@ -413,7 +413,10 @@ async def start_bot():
     await dp.start_polling(bot)
 
 def run_bot():
-    asyncio.run(start_bot())
+    try:
+        asyncio.run(start_bot())
+    except Exception as e:
+        print(f"ОШИБКА БОТА: {e}")
 
 flask_app = Flask(__name__)
 
