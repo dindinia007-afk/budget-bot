@@ -103,31 +103,29 @@ async def check_limits(user_id, cat):
             key = (user_id, "total_100")
             if warned_today.get(key) != today:
                 warned_today[key] = today
-                msgs.append(f"🚨 <b>Общий лимит исчерпан!</b>\nПотрачено {total:.0f} ₽ из {month_limit:.0f} ₽.")
+                msgs.append(f"🚨 <b>Общий лимит исчерпан!</b>\nПотрачено {total:.0f} Б̶ из {month_limit:.0f} Б̶.")
         elif p >= 0.8:
             key = (user_id, "total_80")
             if warned_today.get(key) != today:
                 warned_today[key] = today
-                msgs.append(f"⚠️ Потрачено <b>{p*100:.0f}%</b> общего лимита: {total:.0f} ₽ из {month_limit:.0f} ₽.")
+                msgs.append(f"⚠️ Потрачено <b>{p*100:.0f}%</b> общего лимита: {total:.0f} Б̶ из {month_limit:.0f} Б̶.")
     if cat_limit > 0:
         p = cat_spent / cat_limit
         if p >= 1.0:
             key = (user_id, f"{cat}_100")
             if warned_today.get(key) != today:
                 warned_today[key] = today
-                msgs.append(f"🚨 Лимит «{cat}» исчерпан: {cat_spent:.0f} ₽ из {cat_limit:.0f} ₽.")
+                msgs.append(f"🚨 Лимит «{cat}» исчерпан: {cat_spent:.0f} Б̶ из {cat_limit:.0f} Б̶.")
         elif p >= 0.8:
             key = (user_id, f"{cat}_80")
             if warned_today.get(key) != today:
                 warned_today[key] = today
-                msgs.append(f"⚠️ Категория «{cat}»: {p*100:.0f}% лимита ({cat_spent:.0f} ₽ из {cat_limit:.0f} ₽).")
+                msgs.append(f"⚠️ Категория «{cat}»: {p*100:.0f}% лимита ({cat_spent:.0f} Б̶ из {cat_limit:.0f} Б̶).")
     return "\n".join(msgs)
 
 # ---------- Excel ----------
 async def build_excel(target_month=None):
-    # Если месяц не указан, берем текущий. Если указан "all", берем все.
     is_all = (target_month == "all")
-    
     async with aiosqlite.connect(DB) as db:
         db.row_factory = aiosqlite.Row
         if is_all:
@@ -137,7 +135,6 @@ async def build_excel(target_month=None):
             month_filter = target_month if target_month else cur_month()
             async with db.execute("SELECT username, amount, category, created_at, month FROM expenses WHERE month=? ORDER BY created_at", (month_filter,)) as cur:
                 rows = await cur.fetchall()
-                
         async with db.execute("SELECT value FROM settings WHERE key='month_limit'") as cur:
             month_limit = float((await cur.fetchone())["value"])
         async with db.execute("SELECT category, amount FROM limits") as cur:
@@ -146,7 +143,7 @@ async def build_excel(target_month=None):
     wb = Workbook()
     ws = wb.active
     ws.title = "Все расходы" if is_all else f"Расходы {target_month or cur_month()}"
-    ws.append(["Дата", "Месяц", "Кто", "Категория", "Сумма, ₽"])
+    ws.append(["Дата", "Месяц", "Кто", "Категория", "Сумма, Б̶"])
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
         c.fill = PatternFill("solid", fgColor="4F81BD")
@@ -163,9 +160,8 @@ async def build_excel(target_month=None):
         ws.append([])
         ws.append(["", "", "", "ИТОГО", f"=SUM(E2:E{len(rows)+1})"])
 
-    # Сводка (только для конкретного месяца, для "все" сводка будет общей)
     ws2 = wb.create_sheet("Сводка")
-    ws2.append(["Категория", "Потрачено, ₽", "Лимит, ₽", "Остаток, ₽", "% лимита"])
+    ws2.append(["Категория", "Потрачено, Б̶", "Лимит, Б̶", "Остаток, Б̶", "% лимита"])
     for c in ws2[1]:
         c.font = Font(bold=True, color="FFFFFF")
         c.fill = PatternFill("solid", fgColor="8064A2")
@@ -218,19 +214,19 @@ async def stats_text():
     total_other = by_cat.get("разное", 0)
 
     text = f"📊 <b>Расходы за {month}</b>\n\n"
-    text += f"В счёт лимита: <b>{total_limit:.0f} ₽</b> из {month_limit:.0f} ₽\n"
+    text += f"В счёт лимита: <b>{total_limit:.0f} Б̶</b> из {month_limit:.0f} Б̶\n"
     text += f"{bar(total_limit, month_limit)}\n"
     if total_other > 0:
-        text += f"Разное (вне лимита): {total_other:.0f} ₽\n"
+        text += f"Разное (вне лимита): {total_other:.0f} Б̶\n"
     text += "\n"
     for cat in CATEGORIES:
         s = by_cat.get(cat, 0)
         l = lims.get(cat, 0)
         if s == 0 and l == 0: continue
         if l > 0:
-            text += f"• {cat}: {s:.0f} ₽ / {l:.0f} ₽ {bar(s, l)}\n"
+            text += f"• {cat}: {s:.0f} Б̶ / {l:.0f} Б̶ {bar(s, l)}\n"
         else:
-            text += f"• {cat}: {s:.0f} ₽ (без лимита)\n"
+            text += f"• {cat}: {s:.0f} Б̶ (без лимита)\n"
     if total_limit > month_limit:
         text += "\n🚨 <b>Общий лимит превышен!</b>"
     return text
@@ -242,10 +238,10 @@ async def limits_text():
             month_limit = float((await cur.fetchone())["value"])
         async with db.execute("SELECT category, amount FROM limits") as cur:
             lims = {r["category"]: r["amount"] for r in await cur.fetchall()}
-    text = f"🎯 <b>Лимиты</b>\n\nОбщий (без «разное»): {month_limit:.0f} ₽\n\n"
+    text = f"🎯 <b>Лимиты</b>\n\nОбщий (без «разное»): {month_limit:.0f} Б̶\n\n"
     for cat in CATEGORIES:
         l = lims.get(cat, 0)
-        text += f"• {cat}: {l:.0f} ₽\n" if l > 0 else f"• {cat}: без лимита\n"
+        text += f"• {cat}: {l:.0f} Б̶\n" if l > 0 else f"• {cat}: без лимита\n"
     text += "\nИзменить: /setlimit общий 2700 или /setlimit еда 1200"
     return text
 
