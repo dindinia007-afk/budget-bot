@@ -11,9 +11,14 @@ TOKEN = "9050984823:AAFPKhqo86-vOF4H3duGUUfHZF7gMp53jrM"
 
 app = Flask(__name__)
 
+# 1. Сначала Flask отвечает на запросы Render (порт открывается мгновенно)
 @app.route('/')
 def index():
-    return "Flask port is open"
+    return "Bot is running"
+
+@app.route('/health')
+def health():
+    return "OK"
 
 bot = Bot(TOKEN)
 dp = Dispatcher()
@@ -22,19 +27,18 @@ dp = Dispatcher()
 async def start(m: Message):
     await m.answer("Ура! Я работаю!")
 
-async def run_telegram():
+# 2. Функция для запуска бота
+def run_bot():
     try:
         print("БОТ ЗАПУСТИЛСЯ И ЖДЕТ СООБЩЕНИЙ...")
-        await dp.start_polling(bot)
+        asyncio.run(dp.start_polling(bot))
     except Exception as e:
-        print(f"ОШИБКА TELEGRAM: {e}")
+        print(f"ОШИБКА БОТА: {e}")
 
-def run_bot_thread():
-    asyncio.run(run_telegram())
-
+# 3. Flask запускает бота в фоне, как только сам запустился
 if __name__ == "__main__":
-    # Запускаем бота в фоне
-    threading.Thread(target=run_bot_thread, daemon=True).start()
-    # Запускаем Flask, чтобы Render видел открытый порт
+    # Запускаем бота в фоновом потоке
+    threading.Thread(target=run_bot, daemon=True).start()
+    # Запускаем Flask
     port = int(os.environ.get("PORT", 10000))
     app.run(host='0.0.0.0', port=port)
