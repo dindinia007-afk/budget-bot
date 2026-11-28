@@ -3,7 +3,6 @@ import io
 import asyncio
 import threading
 from datetime import datetime, date
-
 from flask import Flask
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
@@ -21,20 +20,12 @@ CATEGORIES = [
     "еда", "авто", "жилье и интернет", "связь", "еда вне дома",
     "развлечения", "налог", "бьюти", "здоровье", "разное"
 ]
-
 LIMIT_CATEGORIES = [c for c in CATEGORIES if c != "разное"]
 
 DEFAULT_LIMITS = {
-    "еда": 1200,
-    "авто": 360,
-    "жилье и интернет": 160,
-    "связь": 45,
-    "еда вне дома": 280,
-    "развлечения": 150,
-    "налог": 270,
-    "бьюти": 150,
-    "здоровье": 55,
-    "разное": 0,
+    "еда": 1200, "авто": 360, "жилье и интернет": 160, "связь": 45,
+    "еда вне дома": 280, "развлечения": 150, "налог": 270,
+    "бьюти": 150, "здоровье": 55, "разное": 0,
 }
 DEFAULT_MONTH_LIMIT = 2700
 
@@ -68,7 +59,8 @@ def main_kb():
         [InlineKeyboardButton(text="➕ Добавить расход", callback_data="add")],
         [InlineKeyboardButton(text="📊 Статистика", callback_data="stats")],
         [InlineKeyboardButton(text="🎯 Лимиты", callback_data="limits")],
-        [InlineKeyboardButton(text="📥 Экспорт в Excel", callback_data="export")],
+        [InlineKeyboardButton(text="📥 Экспорт (текущий месяц)", callback_data="export")],
+        [InlineKeyboardButton(text="🗂 Экспорт (все месяцы)", callback_data="export_all")],
     ])
 
 def cats_kb(prefix="cat"):
@@ -132,12 +124,20 @@ async def check_limits(user_id, cat):
     return "\n".join(msgs)
 
 # ---------- Excel ----------
-async def build_excel():
-    month = cur_month()
+async def build_excel(target_month=None):
+    # Если месяц не указан, берем текущий. Если указан "all", берем все.
+    is_all = (target_month == "all")
+    
     async with aiosqlite.connect(DB) as db:
         db.row_factory = aiosqlite.Row
-        async with db.execute("SELECT username, amount, category, created_at FROM expenses WHERE month=? ORDER BY created_at", (month,)) as cur:
-            rows = await cur.fetchall()
+        if is_all:
+            async with db.execute("SELECT username, amount, category, created_at, month FROM expenses ORDER BY created_at") as cur:
+                rows = await cur.fetchall()
+        else:
+            month_filter = target_month if target_month else cur_month()
+            async with db.execute("SELECT username, amount, category, created_at, month FROM expenses WHERE month=? ORDER BY created_at", (month_filter,)) as cur:
+                rows = await cur.fetchall()
+                
         async with db.execute("SELECT value FROM settings WHERE key='month_limit'") as cur:
             month_limit = float((await cur.fetchone())["value"])
         async with db.execute("SELECT category, amount FROM limits") as cur:
@@ -145,23 +145,25 @@ async def build_excel():
 
     wb = Workbook()
     ws = wb.active
-    ws.title = "Расходы"
-    ws.append(["Дата", "Кто", "Категория", "Сумма, ₽"])
+    ws.title = "Все расходы" if is_all else f"Расходы {target_month or cur_month()}"
+    ws.append(["Дата", "Месяц", "Кто", "Категория", "Сумма, ₽"])
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
         c.fill = PatternFill("solid", fgColor="4F81BD")
         c.alignment = Alignment(horizontal="center")
     for r in rows:
         dt = datetime.fromisoformat(r["created_at"]).strftime("%d.%m.%Y %H:%M")
-        ws.append([dt, r["username"], r["category"].capitalize(), r["amount"]])
+        ws.append([dt, r["month"], r["username"], r["category"].capitalize(), r["amount"]])
     ws.column_dimensions["A"].width = 18
-    ws.column_dimensions["B"].width = 22
-    ws.column_dimensions["C"].width = 20
-    ws.column_dimensions["D"].width = 12
+    ws.column_dimensions["B"].width = 12
+    ws.column_dimensions["C"].width = 22
+    ws.column_dimensions["D"].width = 20
+    ws.column_dimensions["E"].width = 12
     if rows:
         ws.append([])
-        ws.append(["", "", "ИТОГО", f"=SUM(D2:D{len(rows)+1})"])
+        ws.append(["", "", "", "ИТОГО", f"=SUM(E2:E{len(rows)+1})"])
 
+    # Сводка (только для конкретного месяца, для "все" сводка будет общей)
     ws2 = wb.create_sheet("Сводка")
     ws2.append(["Категория", "Потрачено, ₽", "Лимит, ₽", "Остаток, ₽", "% лимита"])
     for c in ws2[1]:
@@ -250,7 +252,7 @@ async def limits_text():
 # ---------- Хендлеры ----------
 @dp.message(Command("start"))
 async def start(m: Message):
-    await m.answer("Привет! Это семейный бюджет-бот 👨‍👩‍💻\n\n/add 1500 еда — быстрый расход\n/stats — статистика\n/limits — лимиты\n/setlimit общий 2700 — общий лимит\n/setlimit еда 1200 — лимит категории\n/export — Excel-файл\n/reset — сбросить расходы месяца\n\n«Разное» не входит в общий лимит.", reply_markup=main_kb())
+    await m.answer("Привет! Это семейный бюджет-бот 👨‍👩‍💻\n\n/add 1500 еда — быстрый расход\n/stats — статистика\n/limits — лимиты\n/setlimit общий 2700 — общий лимит\n/setlimit еда 1200 — лимит категории\n/export — Excel (текущий месяц)\n/export_all — Excel (все месяцы)\n\n«Разное» не входит в общий лимит.", reply_markup=main_kb())
 
 @dp.message(Command("add"))
 async def add_cmd(m: Message):
@@ -298,7 +300,14 @@ async def cb_limits(c: CallbackQuery):
 async def cb_export(c: CallbackQuery):
     await c.answer("Готовлю файл...")
     data = await build_excel()
-    await c.message.answer_document(BufferedInputFile(data, filename=f"budget_{cur_month()}.xlsx"), caption="📥 Ваши расходы")
+    await c.message.answer_document(BufferedInputFile(data, filename=f"budget_{cur_month()}.xlsx"), caption="📥 Ваши расходы за текущий месяц")
+    await c.message.edit_reply_markup(reply_markup=main_kb())
+
+@dp.callback_query(F.data == "export_all")
+async def cb_export_all(c: CallbackQuery):
+    await c.answer("Готовлю файл...")
+    data = await build_excel("all")
+    await c.message.answer_document(BufferedInputFile(data, filename="budget_all_months.xlsx"), caption="🗂 Все расходы за всё время")
     await c.message.edit_reply_markup(reply_markup=main_kb())
 
 @dp.callback_query(F.data == "cancel")
@@ -326,7 +335,12 @@ async def limits_cmd(m: Message): await m.answer(await limits_text(), reply_mark
 @dp.message(Command("export"))
 async def export_cmd(m: Message):
     data = await build_excel()
-    await m.answer_document(BufferedInputFile(data, filename=f"budget_{cur_month()}.xlsx"), caption="📥 Ваши расходы")
+    await m.answer_document(BufferedInputFile(data, filename=f"budget_{cur_month()}.xlsx"), caption="📥 Ваши расходы за текущий месяц")
+
+@dp.message(Command("export_all"))
+async def export_all_cmd(m: Message):
+    data = await build_excel("all")
+    await m.answer_document(BufferedInputFile(data, filename="budget_all_months.xlsx"), caption="🗂 Все расходы за всё время")
 
 @dp.message(Command("setlimit"))
 async def setlimit(m: Message):
@@ -345,24 +359,16 @@ async def setlimit(m: Message):
         await db.commit()
     await m.answer("Лимит обновлён ✅\n\n" + await limits_text())
 
-@dp.message(Command("reset"))
-async def reset(m: Message):
-    async with aiosqlite.connect(DB) as db:
-        await db.execute("DELETE FROM expenses WHERE month=?", (cur_month(),))
-        await db.commit()
-    await m.answer("Расходы месяца сброшены.", reply_markup=main_kb())
-
 # ---------- Запуск ----------
 async def init_db_and_start():
     await init_db()
-    print("=== БОТ ЗАПУЩЕН И ЖДЕТ СООБЩЕНИЙ ===")
+    print("=== БОТ ЗАПУЩЕН ===")
     await dp.start_polling(bot)
 
 def run_flask():
     port = int(os.environ.get("PORT", 10000))
     app.run(host='0.0.0.0', port=port, use_reloader=False)
 
-# Flask приложение для Render
 app = Flask(__name__)
 
 @app.route('/')
@@ -372,9 +378,7 @@ def index(): return "Bot is running"
 def health(): return "OK"
 
 if __name__ == "__main__":
-    # Запускаем Flask в фоне
     threading.Thread(target=run_flask, daemon=True).start()
-    # Запускаем бота в главном потоке
     try:
         asyncio.run(init_db_and_start())
     except Exception as e:
