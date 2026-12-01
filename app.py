@@ -11,6 +11,7 @@ from aiogram.types import (Message, CallbackQuery, InlineKeyboardMarkup,
 import aiosqlite
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl.utils import get_column_letter
 
 # Вставьте сюда ваш токен
 TOKEN = "9050984823:AAFPKhqo86-vOF4H3duGUUfHZF7gMp53jrM"
@@ -103,24 +104,24 @@ async def check_limits(user_id, cat):
             key = (user_id, "total_100")
             if warned_today.get(key) != today:
                 warned_today[key] = today
-                msgs.append(f"🚨 <b>Общий лимит исчерпан!</b>\nПотрачено {total:.0f} Б̶ из {month_limit:.0f} Б̶.")
+                msgs.append(f"🚨 <b>Общий лимит исчерпан!</b>\nПотрачено {total:.2f} Б̶ из {month_limit:.2f} Б̶.")
         elif p >= 0.8:
             key = (user_id, "total_80")
             if warned_today.get(key) != today:
                 warned_today[key] = today
-                msgs.append(f"⚠️ Потрачено <b>{p*100:.0f}%</b> общего лимита: {total:.0f} Б̶ из {month_limit:.0f} Б̶.")
+                msgs.append(f"⚠️ Потрачено <b>{p*100:.0f}%</b> общего лимита: {total:.2f} Б̶ из {month_limit:.2f} Б̶.")
     if cat_limit > 0:
         p = cat_spent / cat_limit
         if p >= 1.0:
             key = (user_id, f"{cat}_100")
             if warned_today.get(key) != today:
                 warned_today[key] = today
-                msgs.append(f"🚨 Лимит «{cat}» исчерпан: {cat_spent:.0f} Б̶ из {cat_limit:.0f} Б̶.")
+                msgs.append(f"🚨 Лимит «{cat}» исчерпан: {cat_spent:.2f} Б̶ из {cat_limit:.2f} Б̶.")
         elif p >= 0.8:
             key = (user_id, f"{cat}_80")
             if warned_today.get(key) != today:
                 warned_today[key] = today
-                msgs.append(f"⚠️ Категория «{cat}»: {p*100:.0f}% лимита ({cat_spent:.0f} Б̶ из {cat_limit:.0f} Б̶).")
+                msgs.append(f"⚠️ Категория «{cat}»: {p*100:.0f}% лимита ({cat_spent:.2f} Б̶ из {cat_limit:.2f} Б̶).")
     return "\n".join(msgs)
 
 # ---------- Excel ----------
@@ -151,14 +152,20 @@ async def build_excel(target_month=None):
     for r in rows:
         dt = datetime.fromisoformat(r["created_at"]).strftime("%d.%m.%Y %H:%M")
         ws.append([dt, r["month"], r["username"], r["category"].capitalize(), r["amount"]])
+    
+    # Настраиваем формат ячеек для колонки E (Сумма), чтобы Excel видел копейки
+    for row_idx in range(2, len(rows) + 2):
+        ws.cell(row=row_idx, column=5).number_format = '#,##0.00'
+        
     ws.column_dimensions["A"].width = 18
     ws.column_dimensions["B"].width = 12
     ws.column_dimensions["C"].width = 22
     ws.column_dimensions["D"].width = 20
-    ws.column_dimensions["E"].width = 12
+    ws.column_dimensions["E"].width = 15
     if rows:
         ws.append([])
         ws.append(["", "", "", "ИТОГО", f"=SUM(E2:E{len(rows)+1})"])
+        ws.cell(row=len(rows) + 3, column=5).number_format = '#,##0.00'
 
     ws2 = wb.create_sheet("Сводка")
     ws2.append(["Категория", "Потрачено, Б̶", "Лимит, Б̶", "Остаток, Б̶", "% лимита"])
@@ -181,10 +188,21 @@ async def build_excel(target_month=None):
         else:
             ws2.append([cat.capitalize(), s, "без лимита", "—", "—"])
 
+    # Применяем формат копеек к столбцам B, C, D на листе Сводка
+    for row_idx in range(2, len(CATEGORIES) + 2):
+        for col_idx in [2, 3, 4]:
+            ws2.cell(row=row_idx, column=col_idx).number_format = '#,##0.00'
+
     ws2.append([])
     ws2.append(["В счёт общего лимита", total_limit_cats, month_limit, month_limit - total_limit_cats, f"{total_limit_cats/month_limit*100:.0f}%" if month_limit > 0 else "—"])
     ws2.append(["Разное (вне лимита)", total_other, "—", "—", "—"])
     ws2.append(["ВСЕГО ПОТРАЧЕНО", total_limit_cats + total_other, "—", "—", "—"])
+    
+    # Формат для итоговых строк
+    for row_idx in range(len(CATEGORIES) + 3, len(CATEGORIES) + 6):
+        for col_idx in [2, 3, 4]:
+            ws2.cell(row=row_idx, column=col_idx).number_format = '#,##0.00'
+            
     for col in "ABCDE":
         ws2.column_dimensions[col].width = 22
 
@@ -214,19 +232,19 @@ async def stats_text():
     total_other = by_cat.get("разное", 0)
 
     text = f"📊 <b>Расходы за {month}</b>\n\n"
-    text += f"В счёт лимита: <b>{total_limit:.0f} Б̶</b> из {month_limit:.0f} Б̶\n"
+    text += f"В счёт лимита: <b>{total_limit:.2f} Б̶</b> из {month_limit:.2f} Б̶\n"
     text += f"{bar(total_limit, month_limit)}\n"
     if total_other > 0:
-        text += f"Разное (вне лимита): {total_other:.0f} Б̶\n"
+        text += f"Разное (вне лимита): {total_other:.2f} Б̶\n"
     text += "\n"
     for cat in CATEGORIES:
         s = by_cat.get(cat, 0)
         l = lims.get(cat, 0)
         if s == 0 and l == 0: continue
         if l > 0:
-            text += f"• {cat}: {s:.0f} Б̶ / {l:.0f} Б̶ {bar(s, l)}\n"
+            text += f"• {cat}: {s:.2f} Б̶ / {l:.2f} Б̶ {bar(s, l)}\n"
         else:
-            text += f"• {cat}: {s:.0f} Б̶ (без лимита)\n"
+            text += f"• {cat}: {s:.2f} Б̶ (без лимита)\n"
     if total_limit > month_limit:
         text += "\n🚨 <b>Общий лимит превышен!</b>"
     return text
@@ -238,10 +256,10 @@ async def limits_text():
             month_limit = float((await cur.fetchone())["value"])
         async with db.execute("SELECT category, amount FROM limits") as cur:
             lims = {r["category"]: r["amount"] for r in await cur.fetchall()}
-    text = f"🎯 <b>Лимиты</b>\n\nОбщий (без «разное»): {month_limit:.0f} Б̶\n\n"
+    text = f"🎯 <b>Лимиты</b>\n\nОбщий (без «разное»): {month_limit:.2f} Б̶\n\n"
     for cat in CATEGORIES:
         l = lims.get(cat, 0)
-        text += f"• {cat}: {l:.0f} Б̶\n" if l > 0 else f"• {cat}: без лимита\n"
+        text += f"• {cat}: {l:.2f} Б̶\n" if l > 0 else f"• {cat}: без лимита\n"
     text += "\nИзменить: /setlimit общий 2700 или /setlimit еда 1200"
     return text
 
@@ -318,7 +336,7 @@ async def text_input(m: Message):
     if not st: return
     if st[0] == "amount":
         try: amount = float(m.text.replace(",", "."))
-        except ValueError: return await m.answer("Нужно число. Попробуйте ещё раз:")
+        except ValueError: return await m.answer("Нужно число. Попробуйте ещё раз (например: 12.50):")
         waiting[m.from_user.id] = ("amount", amount)
         await m.answer("Выберите категорию:", reply_markup=cats_kb())
 
@@ -344,7 +362,7 @@ async def setlimit(m: Message):
     if len(parts) < 3: return await m.answer("Формат: /setlimit общий 2700")
     target = parts[1].lower().strip()
     try: amount = float(parts[2].replace(",", "."))
-    except ValueError: return await m.answer("Сумма должна быть числом")
+    except ValueError: return await m.answer("Сумма должна быть числом (например: 12.50)")
     async with aiosqlite.connect(DB) as db:
         if target in ("общий", "общ", "total"):
             await db.execute("UPDATE settings SET value=? WHERE key='month_limit'", (str(amount),))
