@@ -372,6 +372,13 @@ async def setlimit(m: Message):
             return await m.answer(f"Неизвестно: {target}")
         await db.commit()
     await m.answer("Лимит обновлён ✅\n\n" + await limits_text())
+  
+  @dp.message(Command("reset"))
+async def reset(m: Message):
+    async with aiosqlite.connect(DB) as db:
+        await db.execute("DELETE FROM expenses WHERE month=?", (cur_month(),))
+        await db.commit()
+    await m.answer("Расходы текущего месяца сброшены.", reply_markup=main_kb())
 
 # ---------- Запуск ----------
 async def init_db_and_start():
